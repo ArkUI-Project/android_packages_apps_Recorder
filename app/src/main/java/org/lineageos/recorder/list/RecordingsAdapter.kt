@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: month headings and recording durations.
  */
 
 package org.lineageos.recorder.list
@@ -29,6 +30,8 @@ import org.lineageos.recorder.models.Recording
 import org.lineageos.recorder.viewmodels.RecordingsViewModel
 import java.text.SimpleDateFormat
 import java.util.Locale
+import androidx.core.view.isVisible
+import org.lineageos.recorder.ui.WaveFormView
 
 class RecordingsAdapter(
     private val model: RecordingsViewModel,
@@ -55,6 +58,12 @@ class RecordingsAdapter(
         val selectionStatus = selectionTracker?.isSelected(recording) == true
 
         holder.bind(recording, selectionStatus)
+        holder.itemView.findViewById<TextView>(R.id.monthTextView).apply {
+            val month = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(
+                Locale.getDefault(), "yMMMM"), Locale.getDefault())
+            text = month.format(recording.dateAdded)
+            isVisible = position == 0 || month.format(getItem(position - 1).dateAdded) != text
+        }
     }
 
     override fun onCurrentListChanged(
@@ -125,7 +134,9 @@ class RecordingsAdapter(
             this.recording = recording
             this.isSelected = isSelected
 
-            titleTextView.text = recording.title
+            titleTextView.text = recording.title.substringBeforeLast('.', recording.title)
+            itemView.findViewById<TextView>(R.id.itemDuration).text =
+                WaveFormView.formatTime(recording.duration)
             dateTextView.text = String.format(
                 Locale.getDefault(), SUMMARY_FORMAT,
                 dateFormatter.format(recording.dateAdded),

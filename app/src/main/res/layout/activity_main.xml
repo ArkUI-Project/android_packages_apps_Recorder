@@ -1,99 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-     SPDX-FileCopyrightText: The LineageOS Project
+<!-- SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-FileCopyrightText: 2026 The ArkUI Project
      SPDX-License-Identifier: Apache-2.0
--->
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     Modified by ArkUI: expressive recording and playback workspace. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <TextView
-        android:id="@+id/titleTextView"
-        style="@style/AppTheme.RecordTitle"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:textAlignment="center"
-        android:textColor="?android:attr/textColorPrimary"
-        app:layout_constraintBottom_toTopOf="@id/recordingWaveFormView"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        tools:text="@string/main_sound_action" />
-
-    <TextView
-        android:id="@+id/elapsedTimeTextView"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="28sp"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/titleTextView"
-        tools:text="12:34"
-        tools:visibility="visible" />
-
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/floatingActionButton"
-        style="@style/Widget.Material3.FloatingActionButton.Large.Primary"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:clipToPadding="false"
-        android:contentDescription="@string/main_sound_action"
-        android:src="@drawable/ic_mic"
-        app:backgroundTint="?attr/colorSurface"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:tint="?attr/colorOnSurface" />
-
-    <org.lineageos.recorder.ui.WaveFormView
-        android:id="@+id/recordingWaveFormView"
-        android:layout_width="0dp"
-        android:layout_height="128dp"
-        android:visibility="invisible"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:maxAudioValue="@integer/max_audio_value"
-        tools:visibility="visible" />
-
-    <ImageView
-        android:id="@+id/pauseResumeImageView"
-        style="@style/AppTheme.ImageButton"
-        android:contentDescription="@null"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/floatingActionButton"
-        app:layout_constraintEnd_toStartOf="@id/floatingActionButton"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="@id/floatingActionButton"
-        app:tint="?attr/colorOnBackground"
-        tools:src="@drawable/avd_pause_to_play"
-        tools:visibility="visible" />
-
-    <ImageView
-        android:id="@+id/openSoundListImageView"
-        style="@style/AppTheme.ImageButton"
-        android:contentDescription="@string/sound_last_title"
-        android:src="@drawable/ic_library_music"
-        app:layout_constraintBottom_toBottomOf="@id/floatingActionButton"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/settingsImageView"
-        app:layout_constraintTop_toTopOf="@id/floatingActionButton"
-        app:tint="?attr/colorOnBackground" />
-
-    <ImageView
-        android:id="@+id/settingsImageView"
-        style="@style/AppTheme.ImageButton"
-        android:contentDescription="@string/sound_last_title"
-        android:src="@drawable/ic_settings"
-        app:layout_constraintBottom_toBottomOf="@id/floatingActionButton"
-        app:layout_constraintEnd_toStartOf="@+id/openSoundListImageView"
-        app:layout_constraintStart_toEndOf="@id/floatingActionButton"
-        app:layout_constraintTop_toTopOf="@id/floatingActionButton"
-        app:tint="?attr/colorOnBackground" />
-
-</androidx.constraintlayout.widget.ConstraintLayout>
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="?attr/colorSurface" android:orientation="vertical">
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/studioToolbar" android:layout_width="match_parent"
+        android:layout_height="56dp" app:navigationIcon="@drawable/ic_studio_back"
+        app:navigationContentDescription="@string/studio_back" />
+    <TextView android:id="@+id/titleTextView" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginHorizontal="24dp"
+        android:textAppearance="?attr/textAppearanceHeadlineSmall" android:maxLines="2"
+        android:ellipsize="end" android:text="@string/studio_ready" />
+    <TextView android:id="@+id/subtitleTextView" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="8dp" android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="0.4" />
+    <TextView android:id="@+id/elapsedTimeTextView" android:layout_width="match_parent"
+        android:layout_height="88dp" android:layout_marginHorizontal="24dp"
+        android:gravity="center" android:text="00:00.00" android:textSize="64sp"
+        android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum"
+        android:textColor="?attr/colorOnSurface" android:maxLines="1"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="28sp"
+        android:autoSizeMaxTextSize="64sp" />
+    <TextView android:id="@+id/qualityTextView" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorPrimary" android:text="@string/studio_quality_high" />
+    <org.lineageos.recorder.ui.WaveFormView android:id="@+id/recordingWaveFormView"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="2" android:minHeight="100dp" android:layout_marginVertical="24dp"
+        android:contentDescription="@string/studio_position" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/markButton"
+            style="@style/Recorder.Control" android:text="@string/studio_mark"
+            app:icon="@drawable/ic_check_circle" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/photoButton"
+            style="@style/Recorder.Control" android:layout_marginStart="12dp"
+            android:text="@string/studio_photo" app:icon="@drawable/ic_studio_camera" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/playbackProgress" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical"
+        android:layout_marginHorizontal="24dp" android:layout_marginTop="16dp" android:visibility="gone">
+        <com.google.android.material.slider.Slider android:id="@+id/playbackSlider"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:contentDescription="@string/studio_position" android:valueFrom="0" android:valueTo="1" />
+        <TextView android:id="@+id/durationTextView" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:gravity="end"
+            android:textAppearance="?attr/textAppearanceLabelMedium" />
+    </LinearLayout>
+    <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="0.35" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp" android:layout_marginVertical="16dp"
+        android:gravity="center" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/notesButton"
+            style="@style/Recorder.Control" android:text="@string/studio_notes" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/floatingActionButton"
+            style="@style/Recorder.Primary" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_marginHorizontal="12dp" android:text="@string/studio_record"
+            app:icon="@drawable/ic_mic" app:iconGravity="textStart" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/pauseResumeImageView"
+            style="@style/Recorder.Control" app:icon="@drawable/ic_pause" app:iconPadding="0dp"
+            app:iconGravity="textStart" android:contentDescription="@string/pause" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/skipControls" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginBottom="12dp"
+        android:gravity="center" android:orientation="horizontal" android:visibility="gone">
+        <com.google.android.material.button.MaterialButton android:id="@+id/backThree"
+            style="@style/Recorder.Control" android:text="@string/studio_back_three" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/forwardThree"
+            style="@style/Recorder.Control" android:layout_marginStart="8dp"
+            android:text="@string/studio_forward_three" />
+    </LinearLayout>
+</LinearLayout>

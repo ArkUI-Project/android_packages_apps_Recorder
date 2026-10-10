@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: remove private annotations with their recording.
  */
 
 package org.lineageos.recorder.viewmodels
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 import org.lineageos.recorder.ext.applicationContext
 import org.lineageos.recorder.models.Recording
 import org.lineageos.recorder.repository.RecordingsRepository
+import org.lineageos.recorder.repository.RecordingMetadata
 import org.lineageos.recorder.utils.Utils
 
 class RecordingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -40,11 +42,12 @@ class RecordingsViewModel(application: Application) : AndroidViewModel(applicati
         withContext(Dispatchers.IO) {
             for (uri in uris) {
                 try {
-                    contentResolver.delete(
+                    val deleted = contentResolver.delete(
                         uri,
                         null,
                         null,
                     )
+                    if (deleted > 0) RecordingMetadata.delete(applicationContext, uri)
                 } catch (e: SecurityException) {
                     Log.e(LOG_TAG, "Failed to delete recording", e)
                 }

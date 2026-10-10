@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: user-selected audio import and failed-insert cleanup.
  */
 
 package org.lineageos.recorder.repository
@@ -10,6 +11,9 @@ import android.content.Context
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.net.Uri
+import android.media.MediaMetadataRetriever
+import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.lineageos.recorder.flow.RecordingsFlow
@@ -28,6 +32,38 @@ object RecordingsRepository {
     private const val PATH_LEGACY = "Music/${ALBUM}"
 
     fun recordings(context: Context) = RecordingsFlow(context).flowData()
+
+    suspend fun importAudio(context: Context, source: Uri, category: Int): Uri? = withContext(Dispatchers.IO) {
+        var temporary: File? = null
+        try {
+            val name = context.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME),
+                null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                ?: "Recording.m4a"
+            val mime = context.contentResolver.getType(source) ?: "audio/mp4"
+            val duration = MediaMetadataRetriever().use {
+                it.setDataSource(context, source)
+                it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            }
+            if (duration <= 0) return@withContext null
+            temporary = File.createTempFile("import-", ".${name.substringAfterLast('.', "m4a")}", context.cacheDir)
+            context.contentResolver.openInputStream(source)?.use { input ->
+                temporary.outputStream().use { input.copyTo(it) }
+            } ?: return@withContext null
+            val uri = addRecordingToContentProvider(context, temporary, mime)?.let(Uri::parse)
+                ?: return@withContext null
+            context.contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, File(name).name)
+                put(MediaStore.Audio.Media.TITLE, File(name).name)
+            }, null, null)
+            RecordingMetadata.save(context, uri, RecordingMetadata(source = category, durationMs = duration))
+            uri
+        } catch (e: Exception) {
+            Log.e(LOG_TAG, "Failed to import audio", e)
+            null
+        } finally {
+            temporary?.delete()
+        }
+    }
 
     suspend fun addRecordingToContentProvider(
         context: Context, file: File, mimeType: String
@@ -54,6 +90,12 @@ object RecordingsRepository {
                 }
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    runCatching {
+                        MediaMetadataRetriever().use {
+                            it.setDataSource(file.absolutePath)
+                            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        }
+                    }.getOrNull()?.let { put(MediaStore.Audio.Media.DURATION, it) }
                 }
                 contentResolver.update(uri, values, null, null)
                 try {
@@ -66,7 +108,7 @@ object RecordingsRepository {
             }
         } catch (e: IOException) {
             Log.e(LOG_TAG, "Failed to write into MediaStore", e)
-
+            contentResolver.delete(uri, null, null)
             null
         }
     }

@@ -1,147 +1,104 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
+ * SPDX-FileCopyrightText: 2026 The ArkUI Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: recorded peaks on a seekable time axis.
  */
-
 package org.lineageos.recorder.ui
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
-import androidx.annotation.ColorInt
 import com.google.android.material.color.MaterialColors
-import org.lineageos.recorder.R
-import kotlin.math.pow
-import kotlin.math.sin
+import org.lineageos.recorder.repository.RecordingMetadata
+import kotlin.math.abs
+import kotlin.math.sqrt
 
-class WaveFormView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
-    private val maxAudioValue: Float
-    private val numOfWaves: Int
-    private val density: Float
-    private val idleAmplitude: Float
-    private val frequency: Float
-    private val phaseShift: Float
-
-    @ColorInt
-    private val wavesColor: Int
-    private val paint: Paint
-    private val path = Path()
-    private val ampLock = Any()
-    private var amplitude: Float
-    private var phase = 0f
-
-    init {
-        val ta = context.resources.obtainAttributes(
-            attrs,
-            R.styleable.WaveFormView
-        )
-
-        maxAudioValue = ta.getInt(
-            R.styleable.WaveFormView_maxAudioValue,
-            DEFAULT_MAX_AUDIO_VALUE
-        ).toFloat()
-
-        numOfWaves = ta.getInt(
-            R.styleable.WaveFormView_numOfWaves,
-            DEFAULT_NUMBER_OF_WAVES
-        )
-
-        density = ta.getFloat(
-            R.styleable.WaveFormView_density,
-            DEFAULT_DENSITY
-        )
-
-        amplitude = ta.getFloat(
-            R.styleable.WaveFormView_defaultAmplitude,
-            DEFAULT_AMPLITUDE
-        )
-
-        idleAmplitude = amplitude
-
-        frequency = ta.getFloat(
-            R.styleable.WaveFormView_defaultFrequency,
-            DEFAULT_FREQUENCY
-        )
-
-        phaseShift = ta.getFloat(
-            R.styleable.WaveFormView_defaultPhaseShift,
-            DEFAULT_PHASE_SHIFT
-        )
-
-        wavesColor = MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorSecondary
-        )
-
-        paint = Paint()
-        paint.color = wavesColor
-        paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeWidth = 1f
-        paint.isAntiAlias = true
-
-        ta.recycle()
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        phase = 0f
-    }
+class WaveFormView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
+    View(context, attrs) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val density = resources.displayMetrics.density
+    private val primary = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+    private val outline = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
+    private val label = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+    var data = RecordingMetadata()
+        set(value) { field = value; invalidate() }
+    var positionMs = 0L
+        set(value) { field = value; invalidate() }
+    var onSeek: ((Long) -> Unit)? = null
+    private var downX = 0f
+    private var downPosition = 0L
+    private val pixelsPerMs get() = 64f * density / 1000f
 
     override fun onDraw(canvas: Canvas) {
-        val height = height.toFloat()
-        val width = width.toFloat()
-        val halfHeight = height / 2f
-        val halfWidth = width / 2f
-        val maxAmplitude = halfHeight - 4f
-        val amplitude = synchronized(ampLock) { amplitude }
-
-        for (i in 0 until numOfWaves) {
-            val progress = 1f - i / numOfWaves.toFloat()
-            val normalizedAmplitude = (1.5f * progress - 0.5f) * amplitude
-            path.reset()
-            var x = 0f
-            while (x < width + density) {
-                val scale =
-                    -(1 / halfWidth * (x - halfWidth)).toDouble().pow(2.0).toFloat() + 1f
-                val y = halfHeight + scale *
-                        maxAmplitude *
-                        normalizedAmplitude * sin(2 * Math.PI * (x / width) * frequency + phase)
-                    .toFloat()
-                if (x == 0f) {
-                    path.moveTo(x, y)
-                } else {
-                    path.lineTo(x, y)
-                }
-                x += density
+        super.onDraw(canvas)
+        val centerX = width / 2f
+        val centerY = (height - 32 * density) / 2f
+        val amplitudeHeight = (centerY - 16 * density).coerceAtLeast(1f)
+        val spacing = 4f * density
+        paint.strokeWidth = 2f * density
+        paint.strokeCap = Paint.Cap.ROUND
+        var x = 0f
+        while (x < width) {
+            val time = positionMs + (x - centerX) / pixelsPerMs
+            if (time >= 0) {
+                val value = data.amplitudes.getOrNull((time / data.sampleMs).toInt()) ?: 0
+                val amplitude = (sqrt(value.coerceIn(0, 32768) / 32768f) * amplitudeHeight)
+                    .coerceAtLeast(2 * density)
+                paint.color = if (time <= positionMs) primary else outline
+                canvas.drawLine(x, centerY - amplitude, x, centerY + amplitude, paint)
             }
-            canvas.drawPath(path, paint)
+            x += spacing
         }
-
-        phase += phaseShift
-
-        invalidate()
+        paint.textSize = 12 * resources.displayMetrics.scaledDensity
+        paint.textAlign = Paint.Align.CENTER
+        val firstSecond = ((positionMs - centerX / pixelsPerMs) / 1000).toLong().coerceAtLeast(0)
+        val lastSecond = ((positionMs + centerX / pixelsPerMs) / 1000).toLong()
+        for (second in firstSecond..lastSecond) {
+            val labelX = centerX + (second * 1000 - positionMs) * pixelsPerMs
+            paint.color = label
+            canvas.drawText(formatTime(second * 1000), labelX, height - 8 * density, paint)
+        }
+        paint.color = primary
+        data.marks.forEach {
+            val markX = centerX + (it.timeMs - positionMs) * pixelsPerMs
+            if (markX in 0f..width.toFloat()) canvas.drawCircle(markX, 10 * density, 4 * density, paint)
+        }
+        canvas.drawLine(centerX, 20 * density, centerX, height - 38 * density, paint)
+        canvas.drawCircle(centerX, 20 * density, 3 * density, paint)
+        canvas.drawCircle(centerX, height - 38 * density, 3 * density, paint)
     }
 
-    fun setAmplitude(amplitude: Int) {
-        synchronized(ampLock) {
-            this.amplitude =
-                (amplitude / maxAudioValue).coerceAtMost(idleAmplitude)
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val seek = onSeek ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downPosition = positionMs
+                parent.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> seek((downPosition + (downX - event.x) / pixelsPerMs)
+                .toLong().coerceIn(0, data.durationMs))
+            MotionEvent.ACTION_UP -> {
+                if (abs(event.x - downX) < 8 * density) performClick()
+                parent.requestDisallowInterceptTouchEvent(false)
+            }
+            MotionEvent.ACTION_CANCEL -> parent.requestDisallowInterceptTouchEvent(false)
         }
+        return true
     }
+
+    override fun performClick(): Boolean { super.performClick(); return true }
 
     companion object {
-        private const val DEFAULT_NUMBER_OF_WAVES = 5
-        private const val DEFAULT_MAX_AUDIO_VALUE = 1500
-        private const val DEFAULT_FREQUENCY = 1.5f
-        private const val DEFAULT_AMPLITUDE = 1f
-        private const val DEFAULT_PHASE_SHIFT = -0.2f
-        private const val DEFAULT_DENSITY = 5f
+        fun formatTime(ms: Long, precision: Boolean = false): String {
+            val seconds = ms.coerceAtLeast(0) / 1000
+            val base = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600,
+                seconds / 60 % 60, seconds % 60) else "%02d:%02d".format(seconds / 60, seconds % 60)
+            return if (precision) "$base.%02d".format(ms.coerceAtLeast(0) / 10 % 100) else base
+        }
     }
 }

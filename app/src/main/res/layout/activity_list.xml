@@ -1,53 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-     SPDX-FileCopyrightText: The LineageOS Project
+<!-- SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-FileCopyrightText: 2026 The ArkUI Project
      SPDX-License-Identifier: Apache-2.0
--->
-<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <com.google.android.material.appbar.AppBarLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fitsSystemWindows="true"
-        app:liftOnScroll="true">
-
-        <androidx.appcompat.widget.Toolbar
-            android:id="@+id/toolbar"
-            android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize" />
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <ProgressBar
-        android:id="@+id/listLoadingProgressBar"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        tools:visibility="gone" />
-
-    <TextView
-        android:id="@+id/listEmptyTextView"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:drawablePadding="8dp"
-        android:text="@string/list_error_empty"
-        android:textColor="?android:attr/textColorSecondary"
-        android:visibility="gone"
-        app:drawableTint="?attr/colorOnBackground"
-        app:drawableTopCompat="@drawable/ic_empty_list" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/listRecyclerView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:visibility="gone"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior"
-        tools:listitem="@layout/list_item"
-        tools:visibility="visible" />
-
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+     Modified by ArkUI: recording library with source filters and a primary record action. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ xmlns:app="http://schemas.android.com/apk/res-auto"
+ android:layout_width="match_parent" android:layout_height="match_parent"
+ android:background="?attr/colorSurface" android:orientation="vertical">
+ <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar"
+  android:layout_width="match_parent" android:layout_height="56dp" />
+ <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+  android:layout_marginHorizontal="24dp" android:layout_marginTop="16dp"
+  android:layout_marginBottom="24dp" android:text="@string/studio_title"
+  android:textAppearance="?attr/textAppearanceDisplaySmall" />
+ <com.google.android.material.button.MaterialButtonToggleGroup android:id="@+id/sourceFilters"
+  android:layout_width="match_parent" android:layout_height="56dp"
+  android:layout_marginHorizontal="16dp" app:singleSelection="true"
+  app:selectionRequired="true" app:checkedButton="@id/filterAll">
+  <com.google.android.material.button.MaterialButton android:id="@+id/filterAll"
+   style="?attr/materialButtonOutlinedStyle" android:layout_width="0dp"
+   android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp"
+   android:paddingHorizontal="4dp" android:text="@string/studio_all" />
+  <com.google.android.material.button.MaterialButton android:id="@+id/filterRecorder"
+   style="?attr/materialButtonOutlinedStyle" android:layout_width="0dp"
+   android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp"
+   android:paddingHorizontal="4dp" android:text="@string/studio_recorder" />
+  <com.google.android.material.button.MaterialButton android:id="@+id/filterCalls"
+   style="?attr/materialButtonOutlinedStyle" android:layout_width="0dp"
+   android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp"
+   android:paddingHorizontal="4dp" android:text="@string/studio_calls" />
+  <com.google.android.material.button.MaterialButton android:id="@+id/filterApps"
+   style="?attr/materialButtonOutlinedStyle" android:layout_width="0dp"
+   android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp"
+   android:paddingHorizontal="4dp" android:text="@string/studio_apps" />
+ </com.google.android.material.button.MaterialButtonToggleGroup>
+ <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+  <ProgressBar android:id="@+id/listLoadingProgressBar" android:layout_width="wrap_content"
+   android:layout_height="wrap_content" android:layout_gravity="center" />
+  <TextView android:id="@+id/listEmptyTextView" android:layout_width="match_parent"
+   android:layout_height="wrap_content" android:layout_gravity="center"
+   android:layout_marginHorizontal="40dp" android:gravity="center"
+   android:text="@string/studio_empty_detail" android:textAppearance="?attr/textAppearanceBodyLarge"
+   android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone"
+   android:drawablePadding="24dp" app:drawableTopCompat="@drawable/ic_empty_list"
+   app:drawableTint="?attr/colorPrimary" />
+  <androidx.recyclerview.widget.RecyclerView android:id="@+id/listRecyclerView"
+   android:layout_width="match_parent" android:layout_height="match_parent"
+   android:paddingHorizontal="16dp" android:paddingBottom="16dp" android:clipToPadding="false" />
+ </FrameLayout>
+ <com.google.android.material.button.MaterialButton android:id="@+id/newRecording"
+  style="@style/Recorder.Primary" android:layout_gravity="center_horizontal"
+  android:layout_marginVertical="20dp" android:paddingHorizontal="36dp"
+  android:text="@string/studio_record" app:icon="@drawable/ic_mic" app:iconGravity="textStart" />
+</LinearLayout>

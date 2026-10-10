@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: finish WAV headers before publishing a saved recording.
  */
 
 package org.lineageos.recorder.service
@@ -23,7 +24,8 @@ class HighQualityRecorder : SoundRecording {
     private var record: AudioRecord? = null
     private var file: File? = null
     private var maxAmplitude = 0
-    private var isRecording = false
+    @Volatile private var isRecording = false
+    private var recordingThread: Thread? = null
 
     @RequiresPermission(permission.RECORD_AUDIO)
     override fun startRecording(file: File) {
@@ -43,7 +45,7 @@ class HighQualityRecorder : SoundRecording {
 
         isRecording = true
 
-        Thread { recordingThreadImpl() }.start()
+        recordingThread = Thread { recordingThreadImpl() }.also { it.start() }
     }
 
     override fun stopRecording(): Boolean {
@@ -54,10 +56,12 @@ class HighQualityRecorder : SoundRecording {
         isRecording = false
 
         record?.stop()
+        recordingThread?.join(2000)
+        val complete = recordingThread?.isAlive != true
         record?.release()
         record = null
-
-        return true
+        recordingThread = null
+        return complete
     }
 
     override fun pauseRecording(): Boolean {
@@ -102,6 +106,8 @@ class HighQualityRecorder : SoundRecording {
                                 .toInt()
                             maxAmplitude = maxOf(maxAmplitude, abs(sample))
                         }
+                    } else if (isRecording) {
+                        Thread.sleep(20)
                     }
                 }
 

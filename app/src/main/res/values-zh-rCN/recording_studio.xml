@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The ArkUI Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="studio_title">录音列表</string>
+    <string name="studio_all">全部</string>
+    <string name="studio_recorder">录音机</string>
+    <string name="studio_calls">通话</string>
+    <string name="studio_apps">应用</string>
+    <string name="studio_record">录音</string>
+    <string name="studio_save">保存</string>
+    <string name="studio_mark">标记</string>
+    <string name="studio_photo">拍照</string>
+    <string name="studio_choose_photo">从相册添加</string>
+    <string name="studio_camera_unavailable">此设备没有可用相机，请选择一张照片作为附件。</string>
+    <string name="studio_file_pattern">EEE HH\'点\'mm\'分\'ss\'秒\'</string>
+    <string name="studio_notes">笔记</string>
+    <string name="studio_transcript">转写与笔记</string>
+    <string name="studio_transcribe">在设备上转写</string>
+    <string name="studio_transcribing">正在转写…</string>
+    <string name="studio_no_engine">此设备暂不支持离线转写。你仍然可以添加和编辑笔记。</string>
+    <string name="studio_transcript_failed">语音引擎未能转写此录音，请检查是否已安装对应语言模型。</string>
+    <string name="studio_no_text">未识别到语音。</string>
+    <string name="studio_transcript_after">保存录音后可以转写。录音过程中可以先添加笔记。</string>
+    <string name="studio_quality_high">高品质音质 · WAV</string>
+    <string name="studio_quality_standard">标准音质 · AAC</string>
+    <string name="studio_audio">音频录音</string>
+    <string name="studio_ready">准备录音</string>
+    <string name="studio_empty">记录下一个灵感</string>
+    <string name="studio_empty_detail">开始录音，或从其他应用导入音频。</string>
+    <string name="studio_import">导入音频</string>
+    <string name="studio_import_source">录音来源</string>
+    <string name="studio_importing">正在导入音频…</string>
+    <string name="studio_failed">无法打开或保存此录音。</string>
+    <string name="studio_camera_missing">没有可用的相机应用。</string>
+    <string name="studio_mark_added">已在 %1$s 添加标记</string>
+    <string name="studio_marks">标记与照片</string>
+    <string name="studio_no_marks">添加标记，方便以后找到重要片段。</string>
+    <string name="studio_speed">播放速度</string>
+    <string name="studio_back_three">后退 3 秒</string>
+    <string name="studio_forward_three">前进 3 秒</string>
+    <string name="studio_position">播放进度</string>
+    <string name="studio_back">返回</string>
+    <string name="studio_note_hint">为这段录音添加笔记</string>
+    <string name="studio_saving">正在保存录音…</string>
+</resources>

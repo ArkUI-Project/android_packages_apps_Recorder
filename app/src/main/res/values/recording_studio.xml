@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The ArkUI Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="studio_title">Recordings</string>
+    <string name="studio_all">All</string>
+    <string name="studio_recorder">Recorder</string>
+    <string name="studio_calls">Calls</string>
+    <string name="studio_apps">Apps</string>
+    <string name="studio_record">Record</string>
+    <string name="studio_save">Save</string>
+    <string name="studio_mark">Mark</string>
+    <string name="studio_photo">Photo</string>
+    <string name="studio_choose_photo">Add from gallery</string>
+    <string name="studio_camera_unavailable">No camera is available. Choose a photo to attach.</string>
+    <string name="studio_file_pattern">EEE HH.mm.ss</string>
+    <string name="studio_notes">Notes</string>
+    <string name="studio_transcript">Transcript</string>
+    <string name="studio_transcribe">Transcribe on device</string>
+    <string name="studio_transcribing">Transcribing…</string>
+    <string name="studio_no_engine">On-device transcription is not available on this device. You can still add and edit notes.</string>
+    <string name="studio_transcript_failed">The speech engine could not transcribe this audio. Check that its language model is installed.</string>
+    <string name="studio_no_text">No speech was recognized.</string>
+    <string name="studio_transcript_after">Save the recording to transcribe it. You can add notes while recording.</string>
+    <string name="studio_quality_high">High quality · WAV</string>
+    <string name="studio_quality_standard">Standard quality · AAC</string>
+    <string name="studio_audio">Audio recording</string>
+    <string name="studio_ready">Ready to record</string>
+    <string name="studio_empty">Your next idea starts here</string>
+    <string name="studio_empty_detail">Record something, or import audio from another app.</string>
+    <string name="studio_import">Import audio</string>
+    <string name="studio_import_source">Recording source</string>
+    <string name="studio_importing">Importing audio…</string>
+    <string name="studio_failed">Unable to open or save this recording.</string>
+    <string name="studio_camera_missing">No camera app is available.</string>
+    <string name="studio_mark_added">Mark added at %1$s</string>
+    <string name="studio_marks">Marks and photos</string>
+    <string name="studio_no_marks">Add a mark to find an important moment later.</string>
+    <string name="studio_speed">Playback speed</string>
+    <string name="studio_back_three">Back 3 seconds</string>
+    <string name="studio_forward_three">Forward 3 seconds</string>
+    <string name="studio_position">Playback position</string>
+    <string name="studio_back">Back</string>
+    <string name="studio_note_hint">Add a note about this recording</string>
+    <string name="studio_saving">Saving recording…</string>
+</resources>

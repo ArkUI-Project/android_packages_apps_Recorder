@@ -1,12 +1,19 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: source-filtered library, audio import and built-in playback.
  */
 
 package org.lineageos.recorder
 
 import android.content.DialogInterface
 import android.os.Bundle
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.button.MaterialButtonToggleGroup
+import org.lineageos.recorder.repository.RecordingMetadata
+import org.lineageos.recorder.repository.RecordingsRepository
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -104,6 +111,18 @@ class ListActivity : AppCompatActivity() {
         }
 
     private var actionMode: ActionMode? = null
+    private var allRecordings = emptyList<Recording>()
+    private var source = 0
+    private var importSource = 3
+    private val importAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            listLoadingProgressBar.isVisible = true
+            val result = RecordingsRepository.importAudio(this@ListActivity, uri, importSource)
+            listLoadingProgressBar.isVisible = false
+            if (result == null) Toast.makeText(this@ListActivity, R.string.studio_failed, Toast.LENGTH_LONG).show()
+            refreshList()
+        }
+    }
 
     private val actionModeCallback = object : ActionMode.Callback {
         override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
@@ -170,9 +189,18 @@ class ListActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setSupportActionBar(toolbar)
-        supportActionBar?.let {
-            it.setDisplayShowHomeEnabled(true)
-            it.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.setDisplayShowTitleEnabled(false)
+        importSource = savedInstanceState?.getInt("importSource", 3) ?: 3
+        source = savedInstanceState?.getInt("source", 0) ?: 0
+        findViewById<View>(R.id.newRecording).setOnClickListener {
+            startActivity(Intent(this, RecorderActivity::class.java).putExtra("auto_start", true))
+        }
+        findViewById<MaterialButtonToggleGroup>(R.id.sourceFilters).apply {
+            val ids = listOf(R.id.filterAll, R.id.filterRecorder, R.id.filterCalls, R.id.filterApps)
+            check(ids[source.coerceIn(0, 3)])
+            addOnButtonCheckedListener { _, id, checked ->
+                if (checked) { source = ids.indexOf(id); selectionTracker?.clearSelection(); refreshList() }
+            }
         }
 
         listRecyclerView.layoutManager = LinearLayoutManager(this)
@@ -181,7 +209,8 @@ class ListActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(contentView) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
 
-            listRecyclerView.updatePadding(
+            contentView.updatePadding(
+                top = insets.top,
                 bottom = insets.bottom,
                 left = insets.left,
                 right = insets.right,
@@ -208,13 +237,12 @@ class ListActivity : AppCompatActivity() {
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.recordings.collectLatest {
-                    recordingsAdapter.submitList(it)
+                    allRecordings = it
+                    refreshList()
 
                     listLoadingProgressBar.isVisible = false
 
-                    val isEmpty = it.isEmpty()
-                    changeEmptyView(isEmpty)
-                    if (isEmpty) {
+                    if (it.isEmpty()) {
                         endSelectionMode()
                     }
                 }
@@ -223,7 +251,7 @@ class ListActivity : AppCompatActivity() {
     }
 
     fun onPlay(recording: Recording) {
-        startActivity(RecordIntentHelper.getOpenIntent(recording.uri, TYPE_AUDIO))
+        startActivity(Intent(this, PlaybackActivity::class.java).setData(recording.uri))
     }
 
     fun onShare(recording: Recording) {
@@ -297,6 +325,9 @@ class ListActivity : AppCompatActivity() {
         super.onCreateOptionsMenu(menu)
         val inflater = menuInflater
         inflater.inflate(R.menu.menu_list, menu)
+        menu.add(0, 100, 0, R.string.settings_title).setIcon(R.drawable.ic_settings)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 101, 1, R.string.studio_import)
         return true
     }
 
@@ -308,6 +339,16 @@ class ListActivity : AppCompatActivity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
+        100 -> { startActivity(Intent(this, DialogActivity::class.java)); true }
+        101 -> {
+            MaterialAlertDialogBuilder(this).setTitle(R.string.studio_import_source)
+                .setItems(arrayOf(getString(R.string.studio_recorder), getString(R.string.studio_calls),
+                    getString(R.string.studio_apps))) { _, which ->
+                    importSource = which + 1
+                    importAudio.launch(arrayOf("audio/*"))
+                }.show()
+            true
+        }
         R.id.action_delete_all -> {
             promptDeleteAllRecordings()
             true
@@ -326,6 +367,25 @@ class ListActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("source", source)
+        outState.putInt("importSource", importSource)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshList()
+    }
+
+    private fun refreshList() {
+        val visible = allRecordings.filter {
+            source == 0 || RecordingMetadata.read(this, it.uri).source == source
+        }
+        recordingsAdapter.submitList(visible) { invalidateOptionsMenu() }
+        changeEmptyView(visible.isEmpty())
     }
 
     private fun startSelectionMode() = actionMode ?: toolbar.startActionMode(

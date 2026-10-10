@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
  * SPDX-License-Identifier: Apache-2.0
+ * Modified by ArkUI: precise session timing, persistent peaks and annotations.
  */
 
 package org.lineageos.recorder.service
@@ -25,6 +26,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.util.Log
 import androidx.annotation.GuardedBy
@@ -34,17 +36,18 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.lineageos.recorder.ListActivity
+import org.lineageos.recorder.PlaybackActivity
 import org.lineageos.recorder.R
 import org.lineageos.recorder.RecorderActivity
 import org.lineageos.recorder.models.UiStatus
 import org.lineageos.recorder.repository.RecordingsRepository
+import org.lineageos.recorder.repository.RecordingMetadata
+import org.lineageos.recorder.repository.RecordingMark
 import org.lineageos.recorder.utils.PreferencesManager
 import org.lineageos.recorder.utils.RecordIntentHelper
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
-import java.util.Timer
-import java.util.TimerTask
 
 class SoundRecorderService : LifecycleService() {
     // System services
@@ -82,10 +85,29 @@ class SoundRecorderService : LifecycleService() {
     private val messenger = Messenger(handler)
     private var recorder: SoundRecording? = null
     private var recordFile: File? = null
-    private var amplitudeTimer: Timer? = null
-    private var elapsedTimeTimer: Timer? = null
     private var isPaused = false
     private var elapsedTime = 0L
+    private var accumulatedMs = 0L
+    private var startedAt = 0L
+    private var saving = false
+    private var metadata = RecordingMetadata()
+    private val currentTimeMs get() = accumulatedMs +
+        if (recorder != null && !isPaused && !saving) SystemClock.elapsedRealtime() - startedAt else 0L
+    private val tick = object : Runnable {
+        override fun run() {
+            if (recorder == null || isPaused || saving) return
+            val time = currentTimeMs
+            val amplitude = recorder?.currentAmplitude ?: 0
+            metadata.addAmplitude(time, amplitude)
+            notifyCurrentSoundAmplitude(amplitude)
+            notifyElapsedTime(time)
+            if (elapsedTime != time / 1000) {
+                elapsedTime = time / 1000
+                notificationManager.notify(NOTIFICATION_ID, createRecordingNotification(elapsedTime))
+            }
+            handler.postDelayed(this, 100)
+        }
+    }
 
     private val shutdownReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -143,12 +165,27 @@ class SoundRecorderService : LifecycleService() {
 
                 ACTION_RESUME -> if (resumeRecording()) START_STICKY else START_NOT_STICKY
 
+                ACTION_MARK -> {
+                    if (recorder != null && !saving) {
+                        metadata.marks.add(RecordingMark(
+                            it.getLongExtra(EXTRA_TIME, currentTimeMs).coerceIn(0, currentTimeMs),
+                            it.getStringExtra(EXTRA_PHOTO)))
+                        notifyClients(MSG_SESSION, metadata.json())
+                    }
+                    START_NOT_STICKY
+                }
+                ACTION_NOTE -> {
+                    if (recorder != null && !saving) metadata.notes = it.getStringExtra(EXTRA_NOTE) ?: ""
+                    START_NOT_STICKY
+                }
+
                 else -> START_NOT_STICKY
             }
         } ?: START_NOT_STICKY
     }
 
     private fun startRecording(fileName: String): Boolean {
+        if (recorder != null || saving) return false
         if (checkSelfPermission(permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -171,12 +208,18 @@ class SoundRecorderService : LifecycleService() {
 
             isPaused = false
             elapsedTime = 0
+            accumulatedMs = 0
+            metadata = RecordingMetadata()
             try {
                 recorder.startRecording(file)
             } catch (e: IOException) {
                 Log.e(TAG, "Error while starting the recorder", e)
+                this.recorder = null
+                notifyClients(MSG_FAILED, "")
                 return@let false
             }
+            startedAt = SystemClock.elapsedRealtime()
+            notifyClients(MSG_SESSION, metadata.json())
             notifyStatus(UiStatus.RECORDING)
             notifyElapsedTime(0)
             startTimers()
@@ -187,11 +230,15 @@ class SoundRecorderService : LifecycleService() {
     }
 
     private fun stopRecording(): Boolean {
+        if (saving) return false
         val recorder = recorder ?: run {
             Log.e(TAG, "Trying to stop null recorder")
             return false
         }
 
+        accumulatedMs = currentTimeMs
+        metadata.durationMs = accumulatedMs
+        saving = true
         if (isPaused) {
             isPaused = false
             recorder.resumeRecording()
@@ -208,9 +255,14 @@ class SoundRecorderService : LifecycleService() {
                     it,
                     recorder.mimeType
                 )?.also { uri ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { RecordingMetadata.save(this@SoundRecorderService, Uri.parse(uri), metadata) }
+                            .onFailure { Log.e(TAG, "Failed to save annotations", it) }
+                    }
                     onRecordCompleted(uri)
                 } ?: run {
                     Log.e(TAG, "Failed to save recording")
+                    onRecordFailed()
                 }
             }
 
@@ -228,7 +280,9 @@ class SoundRecorderService : LifecycleService() {
         }
 
         return recorder?.let {
+            val time = currentTimeMs
             if (it.pauseRecording()) {
+                accumulatedMs = time
                 isPaused = true
                 stopTimers()
                 notifyCurrentSoundAmplitude(0)
@@ -258,6 +312,7 @@ class SoundRecorderService : LifecycleService() {
         return recorder?.let {
             if (it.resumeRecording()) {
                 isPaused = false
+                startedAt = SystemClock.elapsedRealtime()
                 startTimers()
                 notifyStatus(UiStatus.RECORDING)
                 notificationManager.notify(
@@ -277,7 +332,6 @@ class SoundRecorderService : LifecycleService() {
     }
 
     private fun onRecordCompleted(uri: String?) {
-        notifyStatus(UiStatus.READY)
         stopForeground(STOP_FOREGROUND_REMOVE)
 
         uri?.let {
@@ -287,12 +341,18 @@ class SoundRecorderService : LifecycleService() {
         }
 
         recorder = null
+        saving = false
+        notifyClients(MSG_SAVED, uri ?: "")
+        notifyStatus(UiStatus.READY)
     }
 
     private fun onRecordFailed() {
+        recorder = null
+        saving = false
         notificationManager.cancel(NOTIFICATION_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)
         notifyStatus(UiStatus.READY)
+        notifyClients(MSG_FAILED, "")
     }
 
     private fun createNewAudioFile(
@@ -322,47 +382,12 @@ class SoundRecorderService : LifecycleService() {
 
     /* Timers */
     private fun startTimers() {
-        startElapsedTimeTimer()
-        startAmplitudeTimer()
-    }
-
-    private fun startElapsedTimeTimer() {
-        elapsedTimeTimer = Timer().apply {
-            scheduleAtFixedRate(object : TimerTask() {
-                override fun run() {
-                    val newElapsedTime = ++elapsedTime
-                    notifyElapsedTime(newElapsedTime)
-                    val notification = createRecordingNotification(newElapsedTime)
-                    notificationManager.notify(NOTIFICATION_ID, notification)
-                }
-            }, 1000, 1000)
-        }
-    }
-
-    private fun startAmplitudeTimer() {
-        amplitudeTimer = Timer().also {
-            it.schedule(object : TimerTask() {
-                override fun run() {
-                    recorder?.currentAmplitude?.let { currentAmplitude ->
-                        notifyCurrentSoundAmplitude(currentAmplitude)
-                    }
-                }
-            }, 0, 350)
-        }
+        handler.removeCallbacks(tick)
+        handler.post(tick)
     }
 
     private fun stopTimers() {
-        elapsedTimeTimer?.let {
-            it.cancel()
-            it.purge()
-        }
-        elapsedTimeTimer = null
-
-        amplitudeTimer?.let {
-            it.cancel()
-            it.purge()
-        }
-        amplitudeTimer = null
+        handler.removeCallbacks(tick)
     }
 
     /* Clients */
@@ -388,7 +413,8 @@ class SoundRecorderService : LifecycleService() {
 
             // Also notify about elapsed time
             if (currentStatus != UiStatus.READY) {
-                client.send(handler.obtainMessage(MSG_TIME_ELAPSED, elapsedTime))
+                client.send(handler.obtainMessage(MSG_SESSION, metadata.json()))
+                client.send(handler.obtainMessage(MSG_TIME_ELAPSED, currentTimeMs))
             }
         } catch (ignored: RemoteException) {
             // Already gone
@@ -508,7 +534,7 @@ class SoundRecorderService : LifecycleService() {
 
         val playPIntent = PendingIntent.getActivity(
             this, 0,
-            RecordIntentHelper.getOpenIntent(fileUri, mimeType),
+            Intent(this, PlaybackActivity::class.java).setData(fileUri),
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -581,12 +607,20 @@ class SoundRecorderService : LifecycleService() {
         const val ACTION_STOP = "STOP"
         const val ACTION_PAUSE = "PAUSE"
         const val ACTION_RESUME = "RESUME"
+        const val ACTION_MARK = "MARK"
+        const val ACTION_NOTE = "NOTE"
+        const val EXTRA_TIME = "time_ms"
+        const val EXTRA_PHOTO = "photo"
+        const val EXTRA_NOTE = "note"
 
         const val MSG_REGISTER_CLIENT = 0
         const val MSG_UNREGISTER_CLIENT = 1
         const val MSG_UI_STATUS = 2
         const val MSG_SOUND_AMPLITUDE = 3
         const val MSG_TIME_ELAPSED = 4
+        const val MSG_SESSION = 5
+        const val MSG_SAVED = 6
+        const val MSG_FAILED = 7
 
         const val EXTRA_FILE_NAME = "extra_filename"
         private const val LEGACY_MUSIC_DIR = "Sound records"
