@@ -66,6 +66,7 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
     private var speed = 1f
     private var restoredPosition = 0L
     private var transcription: Job? = null
+    private var deleting = false
     private var receiverRegistered = false
     private val audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -84,7 +85,7 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
                 wave.positionMs = position
                 if (!slider.isPressed) slider.value = position.toFloat().coerceIn(0f, slider.valueTo)
             }
-            handler.postDelayed(this, 50)
+            if (prepared && player?.isPlaying == true) handler.postDelayed(this, 50)
         }
     }
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -145,8 +146,8 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
         }
         play.isEnabled = false
         play.setOnClickListener { if (player?.isPlaying == true) pause() else startPlayback() }
-        findViewById<View>(R.id.backThree).setOnClickListener { seek((player?.currentPosition ?: 0) - 3000L) }
-        findViewById<View>(R.id.forwardThree).setOnClickListener { seek((player?.currentPosition ?: 0) + 3000L) }
+        findViewById<View>(R.id.backThree).setOnClickListener { if (prepared) seek(player!!.currentPosition - 3000L) }
+        findViewById<View>(R.id.forwardThree).setOnClickListener { if (prepared) seek(player!!.currentPosition + 3000L) }
         wave.onSeek = ::seek
         slider.addOnChangeListener { _, value, fromUser -> if (fromUser) seek(value.toLong()) }
         ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
@@ -175,25 +176,42 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
                 recordingTitle.endsWith(".m4a", true) -> R.string.studio_quality_standard
                 else -> R.string.studio_audio
             })
-            player = MediaPlayer().apply {
+            val mediaPlayer = MediaPlayer()
+            player = mediaPlayer
+            mediaPlayer.apply {
                 setAudioAttributes(audioAttributes)
                 setDataSource(this@PlaybackActivity, uri)
                 setOnPreparedListener {
                     prepared = true
-                    metadata.durationMs = duration.toLong()
+                    metadata.durationMs = duration.coerceAtLeast(0).toLong()
                     slider.valueTo = duration.coerceAtLeast(1).toFloat()
                     findViewById<TextView>(R.id.durationTextView).text = WaveFormView.formatTime(duration.toLong())
                     play.isEnabled = true
                     seek(restoredPosition)
                     updatePlayButton()
-                    handler.post(tick)
                     decodeWaveform()
                 }
-                setOnCompletionListener { updatePlayButton(); audioManager.abandonAudioFocusRequest(focus) }
-                setOnErrorListener { _, _, _ -> prepared = false; play.isEnabled = false; toast(R.string.studio_failed); true }
+                setOnCompletionListener {
+                    handler.removeCallbacks(tick)
+                    tick.run()
+                    updatePlayButton()
+                    audioManager.abandonAudioFocusRequest(focus)
+                }
+                setOnErrorListener { _, _, _ ->
+                    prepared = false
+                    handler.removeCallbacks(tick)
+                    audioManager.abandonAudioFocusRequest(focus)
+                    play.isEnabled = false
+                    toast(R.string.studio_failed)
+                    true
+                }
                 prepareAsync()
             }
-        } catch (e: Exception) { toast(R.string.studio_failed) }
+        } catch (e: Exception) {
+            player?.release()
+            player = null
+            toast(R.string.studio_failed)
+        }
     }
 
     private fun startPlayback() {
@@ -202,11 +220,14 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
             if (it.currentPosition >= it.duration - 30) it.seekTo(0)
             it.playbackParams = it.playbackParams.setSpeed(speed)
             it.start()
+            handler.removeCallbacks(tick)
+            handler.post(tick)
         }
         updatePlayButton()
     }
 
     private fun pause() {
+        handler.removeCallbacks(tick)
         if (prepared && player?.isPlaying == true) player?.pause()
         audioManager.abandonAudioFocusRequest(focus)
         updatePlayButton()
@@ -322,6 +343,7 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
                     saveMetadata()
                     showNotes()
                 }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) { toast(R.string.studio_transcript_failed)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { toast(R.string.studio_transcript_failed)
             } finally { progress.dismiss() }
@@ -329,7 +351,7 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
     }
 
     private fun saveMetadata() {
-        RecordingMetadata.saveAsync(this, uri, metadata)
+        if (!deleting) RecordingMetadata.saveAsync(this, uri, metadata)
     }
 
     private fun rename() {
@@ -343,8 +365,8 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
                         contentResolver.update(uri, android.content.ContentValues().apply {
                             put(MediaStore.Audio.Media.DISPLAY_NAME, updated)
                             put(MediaStore.Audio.Media.TITLE, updated)
-                        }, null, null)
-                    }.isSuccess }
+                        }, null, null) == 1
+                    }.getOrDefault(false) }
                     if (success) { recordingTitle = updated; findViewById<TextView>(R.id.titleTextView).text = name }
                     else toast(R.string.studio_failed)
                 }
@@ -355,11 +377,16 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
         MaterialAlertDialogBuilder(this).setTitle(R.string.delete_title).setMessage(R.string.delete_recording_message)
             .setPositiveButton(R.string.delete) { _, _ ->
                 pause()
+                deleting = true
                 lifecycleScope.launch {
                     val success = withContext(Dispatchers.IO) { runCatching {
-                        if (contentResolver.delete(uri, null, null) > 0) RecordingMetadata.delete(this@PlaybackActivity, uri)
+                        check(contentResolver.delete(uri, null, null) == 1)
+                        RecordingMetadata.delete(this@PlaybackActivity, uri)
                     }.isSuccess }
-                    if (success) finish() else toast(R.string.studio_failed)
+                    if (success) finish() else {
+                        deleting = false
+                        toast(R.string.studio_failed)
+                    }
                 }
             }.setNegativeButton(R.string.cancel, null).show()
     }
@@ -369,8 +396,7 @@ class PlaybackActivity : AppCompatActivity(R.layout.activity_main) {
         outState.putFloat("speed", speed)
         super.onSaveInstanceState(outState)
     }
-    override fun onStop() { pause(); handler.removeCallbacks(tick); super.onStop() }
-    override fun onStart() { super.onStart(); if (prepared) handler.post(tick) }
+    override fun onStop() { pause(); super.onStop() }
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         player?.release()

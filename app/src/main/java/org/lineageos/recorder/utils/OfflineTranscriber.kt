@@ -15,33 +15,25 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** Injects this recording's decoded audio into an installed on-device recognizer. */
 object OfflineTranscriber {
     suspend fun transcribe(context: Context, uri: Uri): String {
         val pipe = ParcelFileDescriptor.createPipe()
-        val output = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
+        val output = pipe[1]
         val completed = CompletableDeferred<String>()
         val ready = CompletableDeferred<Unit>()
         val segments = mutableListOf<String>()
         var recognizer: SpeechRecognizer? = null
-        // A pipe write can block inside native IO. Close it as soon as the user cancels,
-        // independently of the decoder coroutine reaching its next suspension point.
-        val cancellationWatcher = CoroutineScope(currentCoroutineContext()).launch(Dispatchers.Main) {
-            try { awaitCancellation() } finally {
-                runCatching { output.close() }
-                runCatching { pipe[0].close() }
-            }
-        }
         try {
             withContext(Dispatchers.Main) {
                 check(SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
@@ -56,7 +48,6 @@ object OfflineTranscriber {
                             val failure = IllegalStateException("Recognition error $error")
                             ready.completeExceptionally(failure)
                             completed.completeExceptionally(failure)
-                            runCatching { output.close() }
                         }
                         override fun onResults(results: Bundle?) {
                             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -74,7 +65,12 @@ object OfflineTranscriber {
                 }
             }
             withContext(Dispatchers.IO) {
-                AudioDecoder.decode(context, uri, onFormat = { sampleRate, channels ->
+                // A recognizer may stop reading without closing its copy of the pipe.
+                // Non-blocking writes keep cancellation and the timeout effective.
+                val fd = output.fileDescriptor
+                val flags = Os.fcntlInt(fd, OsConstants.F_GETFL, 0)
+                Os.fcntlInt(fd, OsConstants.F_SETFL, flags or OsConstants.O_NONBLOCK)
+                AudioDecoder.decode(context, uri, finished = { completed.isCompleted }, onFormat = { sampleRate, channels ->
                     withContext(Dispatchers.Main) {
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -88,7 +84,10 @@ object OfflineTranscriber {
                         recognizer!!.checkRecognitionSupport(intent, context.mainExecutor,
                             object : RecognitionSupportCallback {
                                 override fun onSupportResult(support: RecognitionSupport) {
-                                    recognizer?.startListening(intent)
+                                    if (!ready.isCompleted) {
+                                        runCatching { recognizer?.startListening(intent) }
+                                            .onFailure { ready.completeExceptionally(it) }
+                                    }
                                 }
                                 override fun onError(error: Int) {
                                     ready.completeExceptionally(IllegalStateException("Unsupported recognition $error"))
@@ -97,18 +96,28 @@ object OfflineTranscriber {
                     }
                     withTimeout(15000) { ready.await() }
                 }) { buffer, _ ->
-                    val bytes = ByteArray(buffer.remaining())
-                    buffer.get(bytes)
-                    output.write(bytes)
+                    withTimeout(30_000) {
+                        while (buffer.hasRemaining() && !completed.isCompleted) {
+                            try {
+                                if (Os.write(fd, buffer) == 0) delay(10)
+                            } catch (error: ErrnoException) {
+                                if (error.errno != OsConstants.EAGAIN) throw error
+                                delay(10)
+                            }
+                        }
+                    }
                 }
                 output.close()
             }
             return withTimeout(30000) { completed.await() }
         } finally {
-            cancellationWatcher.cancel()
             runCatching { output.close() }
             runCatching { pipe[0].close() }
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { recognizer?.destroy() }
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                ready.cancel()
+                recognizer?.destroy()
+                recognizer = null
+            }
         }
     }
 }

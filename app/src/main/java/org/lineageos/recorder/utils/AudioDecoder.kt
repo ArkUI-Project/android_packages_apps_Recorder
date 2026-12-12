@@ -19,6 +19,7 @@ import java.nio.ByteOrder
 /** Streams decoded PCM without retaining the recording in memory. Runs on an IO dispatcher. */
 object AudioDecoder {
     suspend fun decode(context: Context, uri: Uri,
+        finished: () -> Boolean = { false },
         onFormat: suspend (Int, Int) -> Unit = { _, _ -> },
         onPcm: suspend (ByteBuffer, Long) -> Unit) {
         val extractor = MediaExtractor()
@@ -38,7 +39,7 @@ object AudioDecoder {
             var inputDone = false
             var lastOutput = SystemClock.elapsedRealtime()
             val info = MediaCodec.BufferInfo()
-            while (true) {
+            while (!finished()) {
                 currentCoroutineContext().ensureActive()
                 if (!inputDone) {
                     val input = codec.dequeueInputBuffer(10000)
@@ -60,8 +61,9 @@ object AudioDecoder {
                         decoded.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_16BIT)
                     onFormat(decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE),
                         decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
-                } else if (output >= 0) {
+                    // Waiting for recognition support is not decoder stall time.
                     lastOutput = SystemClock.elapsedRealtime()
+                } else if (output >= 0) {
                     if (info.size > 0) {
                         val buffer = codec.getOutputBuffer(output)!!
                         buffer.position(info.offset)
@@ -69,6 +71,7 @@ object AudioDecoder {
                         onPcm(buffer.slice().order(ByteOrder.LITTLE_ENDIAN), info.presentationTimeUs / 1000)
                     }
                     codec.releaseOutputBuffer(output, false)
+                    lastOutput = SystemClock.elapsedRealtime()
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
                 check(SystemClock.elapsedRealtime() - lastOutput < 10000) { "Audio decoder stalled" }
