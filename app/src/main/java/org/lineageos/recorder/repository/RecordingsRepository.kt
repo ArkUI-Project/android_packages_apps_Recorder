@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.lineageos.recorder.flow.RecordingsFlow
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 
 object RecordingsRepository {
@@ -49,13 +48,9 @@ object RecordingsRepository {
             context.contentResolver.openInputStream(source)?.use { input ->
                 temporary.outputStream().use { input.copyTo(it) }
             } ?: return@withContext null
-            val uri = addRecordingToContentProvider(context, temporary, mime)?.let(Uri::parse)
+            val uri = addRecordingToContentProvider(context, temporary, mime, File(name).name,
+                RecordingMetadata(source = category, durationMs = duration))?.let(Uri::parse)
                 ?: return@withContext null
-            context.contentResolver.update(uri, ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, File(name).name)
-                put(MediaStore.Audio.Media.TITLE, File(name).name)
-            }, null, null)
-            RecordingMetadata.save(context, uri, RecordingMetadata(source = category, durationMs = duration))
             uri
         } catch (e: Exception) {
             Log.e(LOG_TAG, "Failed to import audio", e)
@@ -66,56 +61,55 @@ object RecordingsRepository {
     }
 
     suspend fun addRecordingToContentProvider(
-        context: Context, file: File, mimeType: String
+        context: Context, file: File, mimeType: String, displayName: String = file.name,
+        metadata: RecordingMetadata? = null,
     ) = withContext(Dispatchers.IO) {
         val contentResolver = context.contentResolver
-
-        val uri = contentResolver.insert(
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            buildCv(file, mimeType)
-        ) ?: run {
-            Log.e(LOG_TAG, "Failed to insert ${file.absoluteFile}")
-
-            return@withContext null
-        }
-
-        return@withContext try {
-            contentResolver.openFileDescriptor(
-                uri, "w", null
-            )?.use { pfd ->
-                FileOutputStream(pfd.fileDescriptor).use { oStream ->
-                    file.inputStream().use { iStream ->
-                        iStream.copyTo(oStream)
-                    }
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    runCatching {
-                        MediaMetadataRetriever().use {
-                            it.setDataSource(file.absolutePath)
-                            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                        }
-                    }.getOrNull()?.let { put(MediaStore.Audio.Media.DURATION, it) }
-                }
-                contentResolver.update(uri, values, null, null)
-                try {
-                    file.delete()
-                } catch (e: IOException) {
-                    Log.w(LOG_TAG, "Failed to delete tmp file")
-                }
-
-                uri.toString()
+        var pending: Uri? = null
+        try {
+            val uri = contentResolver.insert(
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                buildCv(displayName, mimeType)
+            ) ?: throw IOException("Cannot create recording")
+            pending = uri
+            val size = contentResolver.openOutputStream(uri, "w")?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
             }
-        } catch (e: IOException) {
+            if (size == null || size == 0L || size != file.length()) {
+                throw IOException("Incomplete recording")
+            }
+            // Install the source category before MediaStore observers can see the import.
+            if (metadata != null) RecordingMetadata.save(context, uri, metadata)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                val duration = metadata?.durationMs ?: runCatching {
+                    MediaMetadataRetriever().use {
+                        it.setDataSource(file.absolutePath)
+                        it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    }
+                }.getOrNull()
+                duration?.let { put(MediaStore.Audio.Media.DURATION, it) }
+            }
+            if (contentResolver.update(uri, values, null, null) != 1) {
+                throw IOException("Cannot publish recording")
+            }
+            pending = null
+            if (!file.delete()) Log.w(LOG_TAG, "Failed to delete temporary recording")
+            uri.toString()
+        } catch (e: Exception) {
             Log.e(LOG_TAG, "Failed to write into MediaStore", e)
-            contentResolver.delete(uri, null, null)
             null
+        } finally {
+            pending?.let { uri ->
+                runCatching { contentResolver.delete(uri, null, null) }
+                    .onFailure { Log.w(LOG_TAG, "Failed to remove pending row", it) }
+                if (metadata != null) runCatching { RecordingMetadata.delete(context, uri) }
+                    .onFailure { Log.w(LOG_TAG, "Failed to remove pending metadata", it) }
+            }
         }
     }
 
-    private fun buildCv(file: File, mimeType: String) = ContentValues().apply {
-        val name = file.name
-
+    private fun buildCv(name: String, mimeType: String) = ContentValues().apply {
         put(MediaStore.Audio.Media.DISPLAY_NAME, name)
         put(MediaStore.Audio.Media.TITLE, name)
         put(MediaStore.Audio.Media.MIME_TYPE, mimeType)

@@ -46,7 +46,6 @@ import org.lineageos.recorder.repository.RecordingMark
 import org.lineageos.recorder.utils.PreferencesManager
 import org.lineageos.recorder.utils.RecordIntentHelper
 import java.io.File
-import java.io.IOException
 import java.lang.ref.WeakReference
 
 class SoundRecorderService : LifecycleService() {
@@ -190,6 +189,7 @@ class SoundRecorderService : LifecycleService() {
             != PackageManager.PERMISSION_GRANTED
         ) {
             Log.e(TAG, "Missing permission to record audio")
+            onRecordFailed()
             return false
         }
 
@@ -201,6 +201,7 @@ class SoundRecorderService : LifecycleService() {
         return recorder?.let { recorder ->
             val file = createNewAudioFile(fileName, recorder.fileExtension) ?: run {
                 Log.e(TAG, "Failed to prepare output file")
+                onRecordFailed()
                 return@let false
             }
 
@@ -212,10 +213,9 @@ class SoundRecorderService : LifecycleService() {
             metadata = RecordingMetadata()
             try {
                 recorder.startRecording(file)
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 Log.e(TAG, "Error while starting the recorder", e)
-                this.recorder = null
-                notifyClients(MSG_FAILED, "")
+                onRecordFailed()
                 return@let false
             }
             startedAt = SystemClock.elapsedRealtime()
@@ -239,14 +239,12 @@ class SoundRecorderService : LifecycleService() {
         accumulatedMs = currentTimeMs
         metadata.durationMs = accumulatedMs
         saving = true
-        if (isPaused) {
-            isPaused = false
-            recorder.resumeRecording()
-        }
-
+        isPaused = false
         stopTimers()
 
-        val success = recorder.stopRecording()
+        val success = runCatching { recorder.stopRecording() }
+            .onFailure { Log.e(TAG, "Failed to finish recording", it) }
+            .getOrDefault(false)
 
         return recordFile?.takeIf { success }?.let {
             lifecycleScope.launch {
@@ -274,6 +272,7 @@ class SoundRecorderService : LifecycleService() {
     }
 
     private fun pauseRecording(): Boolean {
+        if (saving) return false
         if (isPaused) {
             Log.w(TAG, "Pausing already paused recording")
             return false
@@ -304,6 +303,7 @@ class SoundRecorderService : LifecycleService() {
     }
 
     private fun resumeRecording(): Boolean {
+        if (saving) return false
         if (!isPaused) {
             Log.w(TAG, "Resuming non-paused recording")
             return false
@@ -364,18 +364,11 @@ class SoundRecorderService : LifecycleService() {
         } else {
             getExternalFilesDir(Environment.DIRECTORY_MUSIC)
                 ?.resolve(LEGACY_MUSIC_DIR)
-        } ?: throw Exception("Null external files dir")
+        } ?: return null
 
         val file = recordingDir.resolve(String.format(fileName, extension))
 
-        if (!recordingDir.exists()) {
-            try {
-                recordingDir.mkdirs()
-            } catch (e: IOException) {
-                Log.e(TAG, "Failed to create parent directories for output")
-                return null
-            }
-        }
+        if (!recordingDir.mkdirs() && !recordingDir.isDirectory) return null
 
         return file
     }
