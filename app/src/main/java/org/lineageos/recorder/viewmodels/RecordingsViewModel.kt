@@ -61,21 +61,17 @@ class RecordingsViewModel(application: Application) : AndroidViewModel(applicati
         vararg recordings: Recording
     ) = deleteRecordings(*recordings.map { it.uri }.toTypedArray())
 
-    suspend fun renameRecording(recording: Recording, newName: String) {
+    suspend fun renameRecording(recording: Recording, newName: String): Boolean =
         withContext(Dispatchers.IO) {
             val contentValues = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, newName)
                 put(MediaStore.Audio.Media.TITLE, newName)
             }
 
-            contentResolver.update(
-                recording.uri,
-                contentValues,
-                null,
-                null
-            )
+            runCatching { contentResolver.update(recording.uri, contentValues, null, null) == 1 }
+                .onFailure { Log.e(LOG_TAG, "Failed to rename recording", it) }
+                .getOrDefault(false)
         }
-    }
 
     companion object {
         private val LOG_TAG = RecordingsViewModel::class.simpleName!!

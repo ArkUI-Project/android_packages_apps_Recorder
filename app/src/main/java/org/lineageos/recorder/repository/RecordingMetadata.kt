@@ -61,7 +61,8 @@ data class RecordingMetadata(
         private val writes = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         fun saveAsync(context: Context, uri: Uri, data: RecordingMetadata) {
-            val snapshot = parse(data.json())
+            // Elements are immutable. Serialize the snapshot on the writer thread.
+            val snapshot = data.copy(amplitudes = ArrayList(data.amplitudes), marks = ArrayList(data.marks))
             val app = context.applicationContext
             writes.execute {
                 runCatching { save(app, uri, snapshot) }
@@ -102,7 +103,9 @@ data class RecordingMetadata(
         private fun legacyFile(context: Context, uri: Uri) = file(context,
             Uri.parse(uri.toString().replace("content://media/external/", "content://media/external_primary/")), false)
 
-        fun read(context: Context, uri: Uri): RecordingMetadata {
+        // AtomicFile.openRead may remove a pending .new file. Share the writer's
+        // lock so a category refresh cannot discard an in-flight annotation edit.
+        @Synchronized fun read(context: Context, uri: Uri): RecordingMetadata {
             for (candidate in listOf(file(context, uri), legacyFile(context, uri))) {
                 runCatching {
                     parse(AtomicFile(candidate).openRead().bufferedReader().use { it.readText() })

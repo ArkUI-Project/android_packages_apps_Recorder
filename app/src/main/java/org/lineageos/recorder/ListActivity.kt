@@ -42,8 +42,12 @@ import androidx.recyclerview.selection.StorageStrategy
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.lineageos.recorder.ext.scheduleShowSoftInput
 import org.lineageos.recorder.list.RecordingItemCallbacks
 import org.lineageos.recorder.list.RecordingItemDetailsLookup
@@ -112,6 +116,9 @@ class ListActivity : AppCompatActivity() {
 
     private var actionMode: ActionMode? = null
     private var allRecordings = emptyList<Recording>()
+    private var filterJob: Job? = null
+    private var filterGeneration = 0L
+    private var filtering = false
     private var source = 0
     private var importSource = 3
     private val importAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -278,7 +285,9 @@ class ListActivity : AppCompatActivity() {
         val onConfirm = {
             editText.text?.takeIf { it.isNotEmpty() }?.let { editable ->
                 lifecycleScope.launch {
-                    model.renameRecording(recording, editable.toString())
+                    if (!model.renameRecording(recording, editable.toString())) {
+                        Toast.makeText(this@ListActivity, R.string.studio_failed, Toast.LENGTH_LONG).show()
+                    }
                 }
 
                 true
@@ -333,7 +342,7 @@ class ListActivity : AppCompatActivity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         val deleteAllItem = menu.findItem(R.id.action_delete_all)
-        val hasItems = recordingsAdapter.itemCount > 0
+        val hasItems = !filtering && recordingsAdapter.itemCount > 0
         deleteAllItem.setEnabled(hasItems)
         return true
     }
@@ -381,11 +390,27 @@ class ListActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
-        val visible = allRecordings.filter {
-            source == 0 || RecordingMetadata.read(this, it.uri).source == source
+        filterJob?.cancel()
+        val generation = ++filterGeneration
+        val category = source
+        val recordings = allRecordings
+        filtering = true
+        invalidateOptionsMenu()
+        filterJob = lifecycleScope.launch {
+            val visible = if (category == 0) recordings else withContext(Dispatchers.IO) {
+                recordings.filter {
+                    ensureActive()
+                    RecordingMetadata.read(applicationContext, it.uri).source == category
+                }
+            }
+            recordingsAdapter.submitList(visible) {
+                if (generation == filterGeneration) {
+                    filtering = false
+                    changeEmptyView(visible.isEmpty())
+                    invalidateOptionsMenu()
+                }
+            }
         }
-        recordingsAdapter.submitList(visible) { invalidateOptionsMenu() }
-        changeEmptyView(visible.isEmpty())
     }
 
     private fun startSelectionMode() = actionMode ?: toolbar.startActionMode(
@@ -410,16 +435,17 @@ class ListActivity : AppCompatActivity() {
     }
 
     private fun promptDeleteAllRecordings() {
-        if (recordingsAdapter.itemCount == 0) {
+        if (filtering || recordingsAdapter.itemCount == 0) {
             return
         }
 
+        val recordings = recordingsAdapter.currentList.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.delete_all_title)
             .setMessage(getString(R.string.delete_all_message))
             .setPositiveButton(R.string.delete) { _: DialogInterface?, _: Int ->
                 lifecycleScope.launch {
-                    model.deleteRecordings(*recordingsAdapter.currentList.toTypedArray())
+                    model.deleteRecordings(*recordings)
                 }
             }
             .setNegativeButton(R.string.cancel, null)
